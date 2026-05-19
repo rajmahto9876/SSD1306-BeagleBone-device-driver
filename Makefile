@@ -59,6 +59,9 @@ preprocess:
 user_app:
 	gcc user_app.c -o user_app.o
 
+copy_user:
+	scp user_* debian@192.168.7.2:/home/debian/drivers/03_i2c_Driver_Project/02_ssd1306_driver
+
 clean_user:
 	rm user_app.o
 
