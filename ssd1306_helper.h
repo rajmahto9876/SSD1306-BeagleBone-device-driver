@@ -2,6 +2,7 @@
 #define SSD1306_OLED_H_
 
 /* Lib's */
+#include "user_ioctl_interface.h"
 
 /* Find Min and Max - MACROS */
 #define MIN(a,b) (((a)<(b))?(a):(b))
@@ -100,7 +101,7 @@
 
 /*SSD1306 Display API's */
 void clearDisplay(void);
-void display_Init_seq(void);
+void ssd1306_Init_Seq(void);
 void Display(void);
 void Init_Col_PG_addrs(unsigned char col_start_addr, unsigned char col_end_addr,
                        unsigned char pg_start_addr, unsigned char pg_end_addr);
@@ -142,9 +143,10 @@ short printNumber_L(long n, int base);
 short printNumber_L_ln(long num, int base);
 short printNumber_I(int n, int base);
 short printNumber_I_ln(int n, int base);
+
 void dispaly_logo(void);
-void print_Thanks(void);
-void draw_college_logo(void);
+void print_Text(shape_type_t *shape);
+void print_logo(shape_type_t *pShape);
 
 
 int ssd_write_cmd(int cmd);

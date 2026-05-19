@@ -5,8 +5,12 @@
 #include <linux/device.h>
 #include <linux/uaccess.h>
 #include <linux/delay.h>
+#include <linux/ioctl.h>
+#include <linux/kthread.h>
+#include <linux/sched.h>
 
 #include "ssd1306_helper.h"
+
 /*================================================================
 						DRIVER DATA
 =================================================================*/
@@ -24,18 +28,109 @@ struct ssd1306_driver_t
 };
 
 static struct ssd1306_driver_t ssd1306_dev;
+/*================================================================
+						IOCTLS
+=================================================================*/
+#define MY_IOC_MAGIC 				's'
+#define IOCTL_SET_VALUE             _IOW(MY_IOC_MAGIC, 1, shape_type_t)
+#define IOCTL_GET_VALUE             _IOR(MY_IOC_MAGIC, 2, shape_type_t)
 
+static shape_type_t shape_type;
+static struct task_struct *ssd1306_handle = NULL;
+static wait_queue_head_t event_queue;
+static int condition = 0;
 /*================================================================
 						HELPER FUCNTIONS
 =================================================================*/
 static void deinit_device(struct ssd1306_driver_t *ssd1306_driver)
 {
 	pr_info(" In deinit_device \n");
+	if(ssd1306_handle!= NULL)
+	{
+		kthread_stop(ssd1306_handle);
+		condition = 1;
+	    wake_up(&event_queue);
+	}
 
 	cdev_del(&ssd1306_driver->cdev);
 	device_destroy(ssd1306_driver->class, ssd1306_driver->dev_num);
 	class_destroy(ssd1306_driver->class);
 	unregister_chrdev_region(ssd1306_driver->dev_num, 1);
+}
+
+int ssd1306_thread_fn(void *args)
+{
+
+	pr_info("In Thread \n");
+	
+	ssd1306_Init_Seq();
+	clearDisplay();
+
+    while(!kthread_should_stop())
+    {
+    	wait_event(event_queue, condition);
+    	condition = 0;
+    	switch(shape_type.gui_type)
+    	{
+    		case BLANK_CIRCLE:
+			{
+				pr_info("In BLANK_CIRCLE\n");
+			}
+			break;
+
+			case FILLED_CIRCLE:
+			{
+				pr_info("In FILLED_CIRCLE\n");
+			}
+			break;
+
+			case BLANK_RECTANGLE:
+			{
+				pr_info("In BLANK_RECTANGLE\n");
+			}
+			break;
+
+			case FILLED_RECTANGLE:
+			{
+				pr_info("In FILLED_RECTANGLE\n");
+			}
+			break;
+
+			case TEXT:
+			{
+				pr_info("In TEXT\n");
+				pr_info("Text Size = %d", shape_type.shape.text.buf_size);
+				pr_info("Text = %s", shape_type.shape.text.buffer);
+				print_Text(&shape_type);
+			}
+			break;
+
+			case LOGO:
+			{
+				pr_info("In LOGO\n");
+				print_logo(&shape_type);
+			}	
+			break;
+
+			default:
+			{
+				pr_info(" Not Defined \n");
+			}
+			break;
+    	}
+
+    }
+    return 0;
+}
+
+static void parse_cmd(unsigned long args)
+{
+	int ret = 0;
+	ret = copy_from_user(&shape_type, (void __user *)args, sizeof(shape_type_t));
+	pr_info("%d Bytes copied \n", ret);
+
+	condition = 1;
+    wake_up(&event_queue);
 }
 
 /*================================================================
@@ -72,9 +167,28 @@ static int fops_release(struct inode *pInode, struct file *pFile)
 	return 0;
 }
 
-static long fops_unlocked_ioctl(struct file *pFilr, unsigned int cmd, unsigned long args)
+static long fops_unlocked_ioctl(struct file *pFile, unsigned int cmd, unsigned long args)
 {
 	pr_info("in fops_unlocked_ioctl \n");
+	switch(cmd)
+	{
+		case IOCTL_SET_VALUE:
+			pr_info("in IOCTL_SET_VALUE \n");
+			parse_cmd(args);
+		break;
+
+		case IOCTL_GET_VALUE:
+			pr_info("in IOCTL_GET_VALUE \n");
+			
+		break;
+
+		default:
+		{
+			pr_info(" Cmds Not defined in Ioctl\n");
+			break;
+		}
+	}
+
 	return 0;
 }
 
@@ -185,14 +299,19 @@ int ssd1306_write_data(int data)
 static int initilse_ssd1306(void)
 {
 	pr_info("In initilse_ssd1306 \n");
+	memset(&shape_type, 0x00, sizeof(shape_type_t));
 
-	/* Run SDD1306 Initialization Sequence */
-    display_Init_seq();
+	init_waitqueue_head(&event_queue);
 
-    /* Clear display */
-    clearDisplay();
+	ssd1306_handle = kthread_create(ssd1306_thread_fn, NULL, "ssd1306_thread");
+    if(IS_ERR(ssd1306_handle))
+    {
+        pr_err("Cann;t Create ssd1306_handle");
+        return -1;
+    }
 
-    msleep(2000);
+    pr_info("Statring Threads\n");
+    wake_up_process(ssd1306_handle);
     return 0;
 }
 
@@ -215,9 +334,7 @@ static int ssd1306_probe(struct i2c_client *ssd_client, const struct i2c_device_
 		pr_err("initilse_ssd1306 Error\n");
 		return ret;
 	}
-
-	dispaly_logo();
-
+	
 	pr_info("ssd1306 Probe Successful \n");
 	return 0;
 }
@@ -226,7 +343,6 @@ static int ssd1306_remove(struct i2c_client *ssd_client)
 {
 	pr_info("In Remove\n");
 	deinit_device(&ssd1306_dev);
-
 	return 0;
 }
 
